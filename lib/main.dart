@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:provider/provider.dart';
 
 import 'notes_search_cubit.dart';
+import 'notes_sort_provider.dart';
+import 'theme_provider.dart';
 
 void main() {
-  runApp(const MyApp());
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => NotesSortProvider()),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -16,6 +27,13 @@ class MyApp extends StatelessWidget {
       title: 'Notes',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
+      darkTheme: ThemeData(
+        colorScheme: .fromSeed(
+          seedColor: Colors.deepPurple,
+          brightness: Brightness.dark,
+        ),
+      ),
+      themeMode: context.watch<ThemeProvider>().themeMode,
       home: BlocProvider(
         create: (_) => NotesSearchCubit(),
         child: const NotesPage(),
@@ -98,8 +116,22 @@ class _NotesPageState extends State<NotesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.watch<ThemeProvider>().isDark;
+    final newestFirst = context.watch<NotesSortProvider>().newestFirst;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Notes')),
+      appBar: AppBar(
+        title: const Text('Notes'),
+        actions: [
+          IconButton(
+            tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
+            onPressed: () => context.read<ThemeProvider>().toggleTheme(),
+            icon: Icon(
+              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: CustomScrollView(
           controller: _scrollController,
@@ -156,6 +188,36 @@ class _NotesPageState extends State<NotesPage> {
                           border: OutlineInputBorder(),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Text('Sort notes: '),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButton<bool>(
+                              value: newestFirst,
+                              isExpanded: true,
+                              items: const [
+                                DropdownMenuItem(
+                                  value: false,
+                                  child: Text('Oldest first'),
+                                ),
+                                DropdownMenuItem(
+                                  value: true,
+                                  child: Text('Newest first'),
+                                ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  context
+                                      .read<NotesSortProvider>()
+                                      .setNewestFirst(value);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -185,7 +247,10 @@ class _NotesPageState extends State<NotesPage> {
                   sliver: SliverList.builder(
                     itemCount: matchingNotes.length,
                     itemBuilder: (context, position) {
-                      final (index, note) = matchingNotes[position];
+                      final (index, note) =
+                          matchingNotes[newestFirst
+                              ? matchingNotes.length - 1 - position
+                              : position];
                       return Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
