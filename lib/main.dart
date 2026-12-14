@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:provider/provider.dart';
@@ -49,13 +50,20 @@ class NotesPage extends StatefulWidget {
   State<NotesPage> createState() => _NotesPageState();
 }
 
+class _Note {
+  _Note(this.text);
+
+  String text;
+  bool isImportant = false;
+}
+
 class _NotesPageState extends State<NotesPage> {
   final _formKey = GlobalKey<FormState>();
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
   final _inputFocus = FocusNode();
-  final _notes = <String>[];
-  int? _editingIndex;
+  final _notes = <_Note>[];
+  _Note? _editingNote;
 
   @override
   void dispose() {
@@ -69,49 +77,144 @@ class _NotesPageState extends State<NotesPage> {
     if (!_formKey.currentState!.validate()) return;
 
     final text = _textController.text.trim();
+
     setState(() {
-      if (_editingIndex case final index?) {
-        _notes[index] = text;
+      if (_editingNote case final note?) {
+        note.text = text;
       } else {
-        _notes.add(text);
+        _notes.add(_Note(text));
       }
-      _editingIndex = null;
+      _editingNote = null;
     });
+
     _formKey.currentState!.reset();
     _textController.clear();
     _inputFocus.unfocus();
   }
 
-  void _editNote(int index) {
+  void _viewNote(_Note note) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Note'),
+        scrollable: true,
+        content: SelectableText(note.text),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _editNote(_Note note) {
     _formKey.currentState!.reset();
-    setState(() {
-      _editingIndex = index;
-      _textController.text = _notes[index];
-      _textController.selection = TextSelection.collapsed(
-        offset: _textController.text.length,
-      );
-    });
+    setState(() => _editingNote = note);
+
+    _textController.value = TextEditingValue(
+      text: note.text,
+      selection: TextSelection.collapsed(offset: note.text.length),
+    );
     _scrollController.jumpTo(0);
     _inputFocus.requestFocus();
   }
 
   void _cancelEditing() {
-    setState(() => _editingIndex = null);
+    setState(() => _editingNote = null);
     _formKey.currentState!.reset();
     _textController.clear();
     _inputFocus.unfocus();
   }
 
-  void _deleteNote(int index) {
-    if (_editingIndex == index) {
+  void _deleteNote(_Note note) {
+    if (_editingNote == note) {
       _cancelEditing();
     }
-    setState(() {
-      _notes.removeAt(index);
-      if (_editingIndex case final editingIndex? when index < editingIndex) {
-        _editingIndex = editingIndex - 1;
-      }
-    });
+
+    setState(() => _notes.remove(note));
+  }
+
+  Widget _buildNoteCard(BuildContext context, _Note note) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Padding(
+      key: ObjectKey(note),
+      padding: const EdgeInsets.all(4),
+      child: Dismissible(
+        key: ObjectKey(note),
+        dragStartBehavior: DragStartBehavior.down,
+        direction: note.isImportant
+            ? DismissDirection.horizontal
+            : DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: colors.secondaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.star_border, color: colors.onSecondaryContainer),
+        ),
+        secondaryBackground: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: colors.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.delete_outline, color: colors.onErrorContainer),
+        ),
+        confirmDismiss: (direction) async {
+          if (direction == DismissDirection.endToStart) return true;
+
+          setState(() => note.isImportant = false);
+          return false;
+        },
+        onDismissed: (_) => _deleteNote(note),
+        child: Card(
+          margin: EdgeInsets.zero,
+          color: note.isImportant ? colors.tertiaryContainer : null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _viewNote(note),
+            onDoubleTap: () => setState(() => note.isImportant = true),
+            onLongPress: () => _editNote(note),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(note.text, maxLines: 3, overflow: TextOverflow.ellipsis),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (note.isImportant)
+                        Icon(
+                          Icons.star,
+                          color: colors.onTertiaryContainer,
+                          semanticLabel: 'Important',
+                        ),
+                      IconButton(
+                        tooltip: 'Edit note',
+                        onPressed: () => _editNote(note),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete note',
+                        onPressed: () => _deleteNote(note),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -150,7 +253,7 @@ class _NotesPageState extends State<NotesPage> {
                         minLines: 3,
                         maxLines: 5,
                         decoration: InputDecoration(
-                          labelText: _editingIndex == null
+                          labelText: _editingNote == null
                               ? 'New note'
                               : 'Edit note',
                           hintText: 'Enter your note here',
@@ -166,10 +269,10 @@ class _NotesPageState extends State<NotesPage> {
                         onPressed: _saveNote,
                         icon: const Icon(Icons.save_outlined),
                         label: Text(
-                          _editingIndex == null ? 'Save' : 'Save changes',
+                          _editingNote == null ? 'Save' : 'Save changes',
                         ),
                       ),
-                      if (_editingIndex != null)
+                      if (_editingNote != null)
                         TextButton(
                           onPressed: _cancelEditing,
                           child: const Text('Cancel'),
@@ -225,8 +328,9 @@ class _NotesPageState extends State<NotesPage> {
             ),
             BlocBuilder<NotesSearchCubit, String>(
               builder: (context, query) {
-                final matchingNotes = _notes.indexed
-                    .where((entry) => entry.$2.toLowerCase().contains(query))
+                final sortedNotes = newestFirst ? _notes.reversed : _notes;
+                final matchingNotes = sortedNotes
+                    .where((note) => note.text.toLowerCase().contains(query))
                     .toList();
 
                 if (matchingNotes.isEmpty) {
@@ -246,38 +350,14 @@ class _NotesPageState extends State<NotesPage> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   sliver: SliverList.builder(
                     itemCount: matchingNotes.length,
-                    itemBuilder: (context, position) {
-                      final (index, note) =
-                          matchingNotes[newestFirst
-                              ? matchingNotes.length - 1 - position
-                              : position];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(note),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Edit note',
-                                    onPressed: () => _editNote(index),
-                                    icon: const Icon(Icons.edit_outlined),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Delete note',
-                                    onPressed: () => _deleteNote(index),
-                                    icon: const Icon(Icons.delete_outline),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                    findChildIndexCallback: (key) {
+                      final index = matchingNotes.indexOf(
+                        (key as ObjectKey).value as _Note,
                       );
+                      return index == -1 ? null : index;
                     },
+                    itemBuilder: (context, index) =>
+                        _buildNoteCard(context, matchingNotes[index]),
                   ),
                 );
               },
